@@ -41,6 +41,7 @@ OPERATIONAL_KEYS = frozenset({
   'IsMetric', 'IsRhdDetected', 'LanguageSetting',
   'CellularDisabled', 'GsmApn', 'GsmMetered', 'GsmRoaming', 'NetworkMetered', 'BluetoothEnabled',
   'ConnectProvider', 'PairingProvider', 'PairingEmail', 'PrimeType', 'AssistNowToken', 'SecOCKey', 'SecOCKeys',
+  'AlwaysAllowUploads', 'AutoUploadRlog', 'AutoUploadCameras',
 }) | VEHICLE_PREFERENCE_KEYS
 
 

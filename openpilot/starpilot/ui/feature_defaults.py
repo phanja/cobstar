@@ -15,7 +15,7 @@ AGGRESSIVE_COOLING_DESCRIPTION = ("Runs the fan sooner and harder to keep the co
                                   "at the cost of more fan noise. Applies next drive.")
 BOOL_DEFAULTS = {
   "VolkswagenMuteClusterTakeover": False,
-  "GMPedalLongitudinal": False, "ForceStops": True, "AlwaysAllowUploads": False, "TurnAssist": True,
+  "GMPedalLongitudinal": False, "ForceStops": True, "AlwaysAllowUploads": False, "AutoUploadRlog": True, "AutoUploadCameras": False, "TurnAssist": True,
   "DriveModeProfiles": False, "DriveModeAcceleration": True, "DriveModeDeceleration": True,
   "SubaruAvhStartup": False,
   "SubaruStopStartOff": False,
