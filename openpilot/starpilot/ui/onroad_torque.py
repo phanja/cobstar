@@ -1,11 +1,14 @@
 """Shared StarPilot torque bar with caller-qualified utilization."""
 
+import time
 from openpilot.starpilot.ui.raylib import rl
 
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.starpilot.ui.blendful_renderer import BlendfulUI
 from openpilot.starpilot.ui.onroad_state import OnroadState
 from openpilot.starpilot.ui.onroad_customization import offset as widget_offset, placement
-from openpilot.starpilot.ui.onroad_torque_draw import TorqueBarPainter
+from openpilot.starpilot.ui.onroad_torque_draw import TorqueBarPainter, arc_scale
 from openpilot.starpilot.ui.onroad_torque_geometry import CAP_RADIUS, LARGE_CAP_RADIUS
 
 
@@ -13,6 +16,7 @@ class TorqueBarWidget:
   def __init__(self):
     self._torque_filter = FirstOrderFilter(0.0, 0.1, 1 / 60)
     self._alpha_filter = FirstOrderFilter(0.0, 0.1, 1 / 60)
+    self._blendful_ui = BlendfulUI()
     self._drive_frame = None
     self._demand_only = False
     self._painter = TorqueBarPainter()
@@ -40,12 +44,21 @@ class TorqueBarWidget:
       return
     cap_radius = LARGE_CAP_RADIUS if screen_width == 2160 else CAP_RADIUS
     dx, dy = widget_offset(state.customization, profile, 'torque_bar')
+    applied = 0.0
+    lateral_active = bool(state.lateral_active)
+    if 'starpilotLateralState' in ui_state.sm.seen and ui_state.sm.alive['starpilotLateralState']:
+      lc = ui_state.sm['starpilotLateralState'].laneCentering
+      applied = float(lc.appliedCorrection)
+    v_ego = float(ui_state.sm['carState'].vEgo) if ui_state.sm.seen['carState'] else 0.0
+    self._blendful_ui.update(v_ego, applied, lateral_active, time.monotonic())
+    scale = arc_scale(rect.width, rect.height, screen_width)
+
     if state.horizon_layout and profile == 'large' and not (dx or dy):
       if self._painter.software_renderer:
-        scale = .82
-        x = state.viewport_width / 2 - 7 - scale * (rect.x + rect.width / 2)
-        y = 900 + scale * (-rect.y - rect.height + 155)
-        self._painter.render(rect, torque, alpha, screen_width, cap_radius, transform=(scale, x, y))
+        horizon_scale = .82
+        x = state.viewport_width / 2 - 7 - horizon_scale * (rect.x + rect.width / 2)
+        y = 900 + horizon_scale * (-rect.y - rect.height + 155)
+        self._painter.render(rect, torque, alpha, screen_width, cap_radius, transform=(horizon_scale, x, y))
         return
       rl.rl_push_matrix()
       try:
@@ -53,10 +66,14 @@ class TorqueBarWidget:
         rl.rl_scalef(.82, .82, 1)
         rl.rl_translatef(-rect.x - rect.width / 2, -rect.y - rect.height + 155, 0)
         self._painter.render(rect, torque, alpha, screen_width, cap_radius, (0, 0))
+        self._blendful_ui.draw_torque_gauge(rect, fade=alpha, scale=scale, offset=(0, 0))
       finally:
         rl.rl_pop_matrix()
     else:
-      self._painter.render(rect, torque, alpha, screen_width, cap_radius, (dx, dy - 6 if profile == 'compact' else dy))
+      offset = (dx, dy - 6 if profile == 'compact' else dy)
+      self._painter.render(rect, torque, alpha, screen_width, cap_radius, offset)
+      self._blendful_ui.draw_torque_gauge(rect, fade=alpha, scale=scale, offset=offset)
+
 
   def close(self) -> None:
     self._painter.close()
