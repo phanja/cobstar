@@ -41,6 +41,7 @@ from openpilot.selfdrive.car.startup_panda import (ioniq6_panda_diagnostic_ready
 from openpilot.selfdrive.car.cruise import LOW_SPEED_CRUISE_ON_SET, SlcWheelContext, VCruiseHelper, slc_target_kph
 from openpilot.starpilot.speed_limits import physical_actions as slc_physical, tesla_set_speed_card
 from openpilot.starpilot.aol.intent import AolProcessFaultContext, claim_remapped_lkas, independent_axis_requested, read_settings
+from openpilot.starpilot.lateral.toyota_lane_offset import CENTER_OFFSET, ToyotaLaneOffsetController
 from openpilot.starpilot.aol.transport_pause import TransportPauseFeedback, cp_identity
 from opendbc.car.honda.stock_aol import qualified as qualified_honda_stock_aol, native_observation as honda_native_observation
 from opendbc.car.volkswagen.stock_aol import safety_config as volkswagen_aol_safety_config
@@ -329,6 +330,20 @@ class Car:
     self.gm_distance = GMDistanceButtons() if self.conditional_replay and gm_profiles_supported(self.CP) else None
     self.gm_distance_map = WheelMapCache(include_ioniq_media=False, cp=self.CP) if self.gm_distance is not None else None
     self.gm_distance_claim_tracker = ButtonTracker() if self.gm_distance is not None else None
+    self._toyota_lane_offset = None
+    self._target_lane_offset = None
+    self._written_lane_offset = None
+    if self.CP.brand == "toyota":
+      initial_offset = CENTER_OFFSET
+      try:
+        raw_val = self.params.get("LaneCenterOffset")
+        if raw_val is None:
+          self.params.put("LaneCenterOffset", CENTER_OFFSET)
+        else:
+          initial_offset = float(raw_val)
+      except Exception:
+        initial_offset = CENTER_OFFSET
+      self._toyota_lane_offset = ToyotaLaneOffsetController(initial_offset=initial_offset)
     controller_available = self.CI.CC is not None and openpilot_enabled_toggle and not self.CP.dashcamOnly
     self.CP.passive = not controller_available or self.CP.dashcamOnly
     if self.CP.passive:
@@ -572,6 +587,19 @@ class Car:
     media_observation = media_owner.update(can_list) if media_owner is not None else None
     distance_owner = getattr(self, 'gm_distance', None)
     distance_observation = distance_owner.update(can_list) if distance_owner is not None else None
+
+    if self.CP.brand == "toyota" and getattr(self, '_toyota_lane_offset', None) is not None:
+      lkas_pressed = any(
+        e.type == structs.CarState.ButtonEvent.Type.lkas and e.pressed
+        for e in CS.buttonEvents
+      )
+      lkas_released = any(
+        e.type == structs.CarState.ButtonEvent.Type.lkas and not e.pressed
+        for e in CS.buttonEvents
+      )
+      new_offset = self._toyota_lane_offset.update(lkas_pressed, lkas_released, time.monotonic())
+      if new_offset is not None:
+        self._target_lane_offset = new_offset
 
     # Direct callers run radar eagerly. The loop runs it after control publication.
     self._deferred_radar_can = can_list if defer_radar else None
@@ -1998,6 +2026,13 @@ class Car:
       if self.aol_card_intent is not None:
         self.aol_card_intent.settings = read_settings(self.params)
       subaru_aol.sync_legacy_card_aol(self)
+      target_offset = getattr(self, '_target_lane_offset', None)
+      if target_offset is not None and target_offset != getattr(self, '_written_lane_offset', None):
+        try:
+          self.params.put("LaneCenterOffset", float(target_offset))
+          self._written_lane_offset = target_offset
+        except Exception:
+          pass
       now = time.monotonic()
       if now >= next_cruise_read:
         self.v_cruise_helper.low_speed_on_set = self.params.get_bool(LOW_SPEED_CRUISE_ON_SET)
