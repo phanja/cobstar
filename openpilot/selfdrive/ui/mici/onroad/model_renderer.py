@@ -1,9 +1,11 @@
+import time
 import numpy as np
 from openpilot.starpilot.ui.raylib import rl
 from openpilot.cereal import log, messaging
 from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.starpilot.ui.path_markers import PathMarkers, valid_lead_numbers
+from openpilot.starpilot.ui.blendful_renderer import BlendfulUI
 from openpilot.starpilot.ui.rainbow_path import RainbowPath
 from openpilot.starpilot.ui.road_colors import lane_color, path_mode, solid_gradient
 from openpilot.starpilot.ui.onroad_customization import ROAD_COLORS
@@ -87,6 +89,9 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
     )
     self._disengaged_path_alpha = FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps)
     self._rainbow_path = RainbowPath()
+    self._blendful_ui = BlendfulUI()
+    self._blendful_center = ModelPoints()
+    self._params = Params()
     self.road_style = {}
 
     # Get longitudinal control setting from car parameters
@@ -156,6 +161,8 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
       self._disengaged_path_alpha.x = 0.0
       self._draw_lane_lines()
       self._draw_path(sm)
+      if getattr(self, '_blendful_ui', None) is not None:
+        self._blendful_ui.draw_readout_box(rect)
     else:
       self._draw_disengaged_path(available)
     self._draw_markers()
@@ -216,6 +223,33 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
         line.projected_points = polygon
       self._path.projected_points = polygons[-1]
       self._lane_projection_clip = clip_key
+
+      # Update Blendful road center line
+      sm = ui_state.sm
+      applied = 0.0
+      lateral_active = bool(sm['carControl'].latActive) if sm.seen['carControl'] else False
+      if 'starpilotLateralState' in sm.seen and sm.alive['starpilotLateralState']:
+        lc = sm['starpilotLateralState'].laneCentering
+        applied = float(lc.appliedCorrection)
+      v_ego = float(sm['carState'].vEgo) if sm.seen['carState'] else 0.0
+      self._blendful_ui.update(v_ego, applied, lateral_active, time.monotonic())
+
+      offset_m = 0.0
+      if getattr(self, '_params', None) is not None:
+        try:
+          offset_m = float(self._params.get("LaneCenterOffset") or 0.0)
+        except (ValueError, TypeError):
+          pass
+
+      center_raw = self._blendful_ui.compute_center_line_3d(
+        self._lane_lines, self._lane_line_probs, sm['modelV2'].laneLineStds, offset_m=offset_m
+      )
+      if center_raw.shape[0] > 0:
+        self._blendful_center.projected_points = self._map_line_to_polygon(
+          center_raw, 0.12, self._path_offset_z, lane_max_idx
+        )
+      else:
+        self._blendful_center.projected_points = np.empty((0, 2), dtype=np.float32)
     else:
       self._path.projected_points = self._map_line_to_polygon(
         self._path.raw_points, y_off, self._path_offset_z, max_idx, allow_invert=False
@@ -308,6 +342,10 @@ class ModelRenderer(PathMarkers, ModelGeometry, Widget):
     self._lane_centering_direction = lane_centering_direction(ui_state.sm, ui_state.display_time_ns(), ui_state.started_frame)
     if not getattr(self, '_paint', True):
       return
+
+    # Draw Blendful center line (muted grey idle, bright cyan/blue on nudge)
+    if getattr(self, '_blendful_center', None) is not None and self._blendful_center.projected_points.size:
+      self._blendful_ui.draw_road_center(self._rect, self._blendful_center.projected_points + offset)
 
     for i, lane_line in enumerate(self._lane_lines):
       if lane_line.projected_points.size == 0:
