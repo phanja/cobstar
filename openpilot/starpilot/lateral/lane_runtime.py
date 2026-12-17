@@ -48,7 +48,7 @@ def runtime_supported(CP) -> bool:
 
 
 class LaneCenteringHost:
-  REFRESH_NS = 1_000_000_000
+  REFRESH_NS = 200_000_000
   MAX_TICK_NS = 50_000_000
   REQUIRED = ('carState', 'selfdriveState', 'modelV2', 'vehicleParameters')
   FREQUENCY_CHECKED = ('carState', 'modelV2', 'vehicleParameters')

@@ -63,6 +63,7 @@ class CarState(CarStateBase):
     self.independent_pedal_driver_input = pedal.supports_standstill_resume(CP)
     self.pedal_ready = False
     self.lkas_button = 0
+    self.lkas_status = None
     self.distance_button = 0
     self.cancel_button = 0
 
@@ -272,10 +273,16 @@ class CarState(CarStateBase):
         self.CP.flags & ToyotaFlags.RADAR_CAN_FILTER and legacy_advert_filter.configured(self.CP)):
       # lkas button is wired to the camera
       prev_lkas_button = self.lkas_button
+      prev_lkas_status = self.lkas_status
       self.lkas_button = cp_cam.vl["LKAS_HUD"]["LDA_ON_MESSAGE"]
+      self.lkas_status = cp_cam.vl["LKAS_HUD"]["LKAS_STATUS"]
 
-      # Cycles between 1 and 2 when pressing the button, then rests back at 0 after ~3s
-      if self.lkas_button != 0 and self.lkas_button != prev_lkas_button:
+      # Cycles between 1 and 2 when pressing the button, or toggles LKAS_STATUS 0 <-> 1
+      lkas_pressed = (
+        (self.lkas_button != 0 and self.lkas_button != prev_lkas_button) or
+        (prev_lkas_status is not None and self.lkas_status != prev_lkas_status)
+      )
+      if lkas_pressed:
         buttonEvents.extend(create_button_events(1, 0, {1: ButtonType.lkas}) +
                             create_button_events(0, 1, {1: ButtonType.lkas}))
 
